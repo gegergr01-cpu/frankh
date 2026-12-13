@@ -1,7 +1,5 @@
 import PDFDocument from 'pdfkit';
-import prisma from '@/lib/prisma';
-import fs from 'fs';
-import path from 'path';
+import { resolveStoreLogoForPdf } from '@/lib/pdfLogo';
 import {
   calculateDocumentTotals,
   type DeliveryDestination,
@@ -304,42 +302,7 @@ function formatQty(qty: number): string {
 }
 
 async function resolveLogoBuffer(): Promise<Buffer | null> {
-  try {
-    const logoSettings = await prisma.setting.findMany({
-      where: { key: { in: ['HEADER_LOGO_IMAGE', 'STYLE2_LOGO'] } },
-    });
-    const sMap = logoSettings.reduce((acc, s) => ({ ...acc, [s.key]: s.value }), {} as Record<string, string>);
-    const logoSetting = sMap.HEADER_LOGO_IMAGE || sMap.STYLE2_LOGO;
-    if (logoSetting && /^https?:\/\//i.test(logoSetting)) {
-      try {
-        const res = await fetch(logoSetting, { signal: AbortSignal.timeout(2500) });
-        if (res.ok) {
-          const ab = await res.arrayBuffer();
-          return Buffer.from(ab);
-        }
-      } catch {
-        // Fallback to local file
-      }
-    }
-  } catch {
-    // Ignore DB errors
-  }
-
-  const candidatePaths = [
-    path.join(process.cwd(), 'public', 'logo.png'),
-    path.join(process.cwd(), 'public', 'logo-flame.png'),
-    path.join(process.cwd(), 'public', 'logo.jpg'),
-  ];
-  for (const p of candidatePaths) {
-    try {
-      if (fs.existsSync(/*turbopackIgnore: true*/ p)) {
-        return fs.readFileSync(/*turbopackIgnore: true*/ p);
-      }
-    } catch {
-      // Ignore
-    }
-  }
-  return null;
+  return resolveStoreLogoForPdf();
 }
 
 export async function generateManualDocumentPDF(payload: ManualDocumentPayload): Promise<Buffer> {

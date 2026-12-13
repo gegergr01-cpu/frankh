@@ -81,7 +81,7 @@ export default async function OrdersPage() {
               <div key={order.id} className="p-4 space-y-3 bg-white">
                 <div className="flex items-center justify-between">
                   <span className="font-extrabold text-stone-900 text-sm">
-                    #{order.id.split('-')[0].toUpperCase()}
+                    #{order.id.slice(-6).toUpperCase()}
                   </span>
                   <span className={`px-2.5 py-0.5 inline-flex text-xs leading-5 font-bold rounded-full ${statusColors[order.status] || 'bg-stone-100 text-stone-800'}`}>
                     {statusLabels[order.status] || order.status}
@@ -145,7 +145,7 @@ export default async function OrdersPage() {
                 return (
                   <tr key={order.id} className="hover:bg-stone-50/80 transition-colors">
                     <td className="px-6 py-4 whitespace-nowrap text-sm font-bold text-stone-900">
-                      #{order.id.split('-')[0].toUpperCase()}
+                      #{order.id.slice(-6).toUpperCase()}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-stone-600">
                       {new Date(order.createdAt).toLocaleDateString(locale, {

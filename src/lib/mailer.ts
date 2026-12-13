@@ -1,5 +1,6 @@
 import nodemailer from 'nodemailer';
 import prisma from '@/lib/prisma';
+import { formatOrderNumber, replaceOrderIdPlaceholder } from '@/lib/orderNumber';
 
 // HTML escape utility to prevent XSS in email templates
 function escapeHtml(str: string): string {
@@ -249,7 +250,7 @@ export async function sendClientOrderConfirmation(order: any, userEmail: string,
     const shippingAddressHtml = `${escapeHtml(s.address1 || '')}<br/>${escapeHtml(s.postalCode || '')} ${escapeHtml(s.city || '')}${s.country ? `, ${escapeHtml(s.country)}` : ''}`;
 
     const paymentMethodStr = formatPaymentMethodDE(order.paymentMethod);
-    const orderId = order.id.slice(-6).toUpperCase();
+    const orderId = formatOrderNumber(order.id);
 
     const itemsHtml = order.orderItems?.map((item: any) => {
       let imageUrl = '';
@@ -312,28 +313,24 @@ export async function sendClientOrderConfirmation(order: any, userEmail: string,
 
       const emailTitle = settings.BANK_TRANSFER_EMAIL_TITLE || 'Angaben zur Banküberweisung (Vorkasse)';
       const formattedTotal = formatPrice(order.total);
-      const formattedOrderId = `#${orderId}`;
 
       const rawIntro = settings.BANK_TRANSFER_EMAIL_INTRO !== undefined && settings.BANK_TRANSFER_EMAIL_INTRO.trim().length > 0
         ? settings.BANK_TRANSFER_EMAIL_INTRO
         : 'Bitte überweisen Sie den Gesamtbetrag auf das unten angegebene Bankkonto. Bitte geben Sie unbedingt Ihre Bestellnummer #{orderId} als Verwendungszweck an.';
 
-      const renderedIntro = escapeHtml(rawIntro)
-        .replace(/\{orderId\}/g, `<strong>${formattedOrderId}</strong>`)
+      const renderedIntro = replaceOrderIdPlaceholder(escapeHtml(rawIntro), order.id, { boldHtml: true })
         .replace(/\{total\}/g, `<strong>${escapeHtml(formattedTotal)}</strong>`)
         .replace(/\n/g, '<br/>');
 
       const rawReference = settings.BANK_TRANSFER_REFERENCE_PREFIX || 'Bestellnummer #{orderId}';
-      const renderedReference = escapeHtml(rawReference)
-        .replace(/\{orderId\}/g, formattedOrderId)
+      const renderedReference = replaceOrderIdPlaceholder(escapeHtml(rawReference), order.id)
         .replace(/\{total\}/g, escapeHtml(formattedTotal));
 
       const rawOutro = settings.BANK_TRANSFER_EMAIL_OUTRO !== undefined && settings.BANK_TRANSFER_EMAIL_OUTRO.trim().length > 0
         ? settings.BANK_TRANSFER_EMAIL_OUTRO
         : (settings.BANK_TRANSFER_INSTRUCTIONS || 'Nach Eingang Ihrer Überweisung wird Ihre Bestellung umgehend vorbereitet und an Sie versendet.');
 
-      const renderedOutro = escapeHtml(rawOutro)
-        .replace(/\{orderId\}/g, formattedOrderId)
+      const renderedOutro = replaceOrderIdPlaceholder(escapeHtml(rawOutro), order.id)
         .replace(/\{total\}/g, escapeHtml(formattedTotal))
         .replace(/\n/g, '<br/>');
 
@@ -516,7 +513,7 @@ export async function sendAdminOrderNotification(order: any, adminEmail: string,
     const shippingAddressHtml = `${escapeHtml(s.address1 || '')}<br/>${escapeHtml(s.postalCode || '')} ${escapeHtml(s.city || '')}${s.country ? `, ${escapeHtml(s.country)}` : ''}`;
 
     const paymentMethodStr = formatPaymentMethodDE(order.paymentMethod);
-    const orderId = order.id.slice(-6).toUpperCase();
+    const orderId = formatOrderNumber(order.id);
 
     const itemsHtml = order.orderItems?.map((item: any) => {
       let imageUrl = '';

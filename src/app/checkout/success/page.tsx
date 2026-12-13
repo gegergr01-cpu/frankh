@@ -3,6 +3,7 @@ import prisma from '@/lib/prisma';
 import { getTranslations, getLocale } from 'next-intl/server';
 import { getSettings } from '@/actions/settings';
 import { formatPriceNumber, defaultCurrencyOptions } from '@/lib/formatPrice';
+import { formatOrderNumber, replaceOrderIdPlaceholder } from '@/lib/orderNumber';
 
 export const dynamic = 'force-dynamic';
 
@@ -79,6 +80,15 @@ export default async function CheckoutSuccessPage({
   };
 
   const addressToShow = metadata?.shipping || metadata?.billing;
+  const shortOrderId = formatOrderNumber(order.id);
+  const fullName = [addressToShow?.firstName, addressToShow?.lastName].filter(Boolean).join(' ').trim();
+  const streetLine = [addressToShow?.address1, addressToShow?.address].filter(Boolean)[0] || '';
+  const postalCityLine = [addressToShow?.postalCode || addressToShow?.zipCode, addressToShow?.city].filter(Boolean).join(' ').trim();
+  const phoneDisplay = String(addressToShow?.phone || metadata?.billing?.phone || '').trim();
+  const emailDisplay = String(metadata?.billing?.email || addressToShow?.email || '').trim();
+  const companyDisplay = String(addressToShow?.company || metadata?.billing?.company || '').trim();
+  const nifDisplay = String(metadata?.billing?.nif || metadata?.billing?.taxId || metadata?.nif || '').trim();
+  const shippingCostNum = Number(metadata?.shippingCost) || 0;
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
@@ -88,7 +98,7 @@ export default async function CheckoutSuccessPage({
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-sm font-medium text-gray-600 mb-8 border-b border-gray-200 pb-4">
         <div className="flex flex-col sm:block">
-          <span className="text-gray-500">{t('order_number')}</span> <strong className="text-gray-900">{order.id.split('-')[0].toUpperCase()}</strong>
+          <span className="text-gray-500">{t('order_number')}</span> <strong className="text-gray-900">#{shortOrderId}</strong>
         </div>
         <div className="flex flex-col sm:block">
           <span className="text-gray-500">{t('date')}</span> <strong className="text-gray-900">{formatDate(order.createdAt)}</strong>
@@ -130,7 +140,16 @@ export default async function CheckoutSuccessPage({
               <tr className="bg-white">
                 <td className="p-4 border border-gray-200 font-bold text-gray-900 text-right">{t('shipping_colon')}</td>
                 <td className="p-4 border border-gray-200 text-gray-900">
-                  <span className="font-bold">{formatPrice(metadata?.shippingCost || 0)}</span> <span className="text-sm text-gray-500 block sm:inline">{t('via')} {metadata?.shippingMethodName || t('standard_delivery')}</span>
+                  {shippingCostNum === 0 ? (
+                    <span className="font-bold">Kostenlos</span>
+                  ) : (
+                    <>
+                      <span className="font-bold">{formatPrice(shippingCostNum)}</span>{' '}
+                      {metadata?.shippingMethodName && (
+                        <span className="text-sm text-gray-500 block sm:inline">{t('via')} {metadata.shippingMethodName}</span>
+                      )}
+                    </>
+                  )}
                 </td>
               </tr>
               <tr className="bg-white">
@@ -171,8 +190,16 @@ export default async function CheckoutSuccessPage({
               <div className="flex justify-between items-center text-sm">
                 <span className="font-bold text-gray-900">{t('shipping_colon')}</span>
                 <div className="text-right">
-                  <span className="font-bold">{formatPrice(metadata?.shippingCost || 0)}</span>
-                  <span className="text-xs text-gray-500 block">{t('via')} {metadata?.shippingMethodName || t('standard_delivery')}</span>
+                  {shippingCostNum === 0 ? (
+                    <span className="font-bold">Kostenlos</span>
+                  ) : (
+                    <>
+                      <span className="font-bold">{formatPrice(shippingCostNum)}</span>
+                      {metadata?.shippingMethodName && (
+                        <span className="text-xs text-gray-500 block">{t('via')} {metadata.shippingMethodName}</span>
+                      )}
+                    </>
+                  )}
                 </div>
               </div>
               <div className="flex justify-between items-center pt-3 border-t border-gray-200">
@@ -191,30 +218,33 @@ export default async function CheckoutSuccessPage({
         <div className="p-6 text-gray-700 space-y-1 text-sm leading-relaxed">
           {addressToShow ? (
             <>
-              {(addressToShow.company || metadata?.billing?.company) && (
+              {companyDisplay && (
                 <p className="font-semibold text-gray-900">
-                  🏢 {addressToShow.company || metadata?.billing?.company}
+                  {companyDisplay}
                 </p>
               )}
-              {metadata?.billing?.nif && (
+              {nifDisplay && (
                 <p className="text-xs font-mono bg-stone-100 text-stone-700 px-2 py-0.5 rounded inline-block mb-1">
-                  Steuer-Nr. / USt-IdNr.: {metadata.billing.nif}
+                  USt-IdNr. / Steuer-Nr.: {nifDisplay}
                 </p>
               )}
-              <p>{addressToShow.firstName.charAt(0)}*** {addressToShow.lastName.charAt(0)}***</p>
-              <p>{addressToShow.address1.substring(0, 3)}***</p>
-              {addressToShow.address2 && <p>***</p>}
-              {(addressToShow.phone || metadata?.billing?.phone) && (
-                <div className="pt-4 mt-2 flex items-center gap-2">
-                  <svg className="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" /></svg>
-                  {String(addressToShow.phone || metadata?.billing?.phone).substring(0, 3)}***
+              {fullName && <p className="font-medium text-gray-900">{fullName}</p>}
+              {streetLine && <p>{streetLine}</p>}
+              {addressToShow.address2 && <p>{addressToShow.address2}</p>}
+              {postalCityLine && <p>{postalCityLine}</p>}
+              {addressToShow.country && <p>{addressToShow.country}</p>}
+
+              {phoneDisplay && (
+                <div className="pt-3 mt-2 flex items-center gap-2">
+                  <svg className="w-4 h-4 text-gray-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" /></svg>
+                  <span>{phoneDisplay}</span>
                 </div>
               )}
 
-              {metadata?.billing?.email && (
+              {emailDisplay && (
                 <div className="flex items-center gap-2 mt-1">
-                  <svg className="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" /></svg>
-                  {String(metadata?.billing?.email).split('@')[0].charAt(0)}***@{String(metadata?.billing?.email).split('@')[1]}
+                  <svg className="w-4 h-4 text-gray-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" /></svg>
+                  <span>{emailDisplay}</span>
                 </div>
               )}
             </>
@@ -226,17 +256,16 @@ export default async function CheckoutSuccessPage({
 
       {order.paymentMethod === 'BANK_TRANSFER' && (
         (() => {
-          const shortOrderId = order.id.split('-')[0].toUpperCase();
           const emailTitle = settings.BANK_TRANSFER_EMAIL_TITLE || 'Angaben zur Banküberweisung (Vorkasse)';
           const rawIntro = settings.BANK_TRANSFER_EMAIL_INTRO || 'Bitte überweisen Sie den Gesamtbetrag auf das unten angegebene Bankkonto. Bitte geben Sie unbedingt Ihre Bestellnummer #{orderId} als Verwendungszweck an.';
-          const renderedIntro = rawIntro
-            .replace(/\{orderId\}/g, `#${shortOrderId}`)
+          const renderedIntro = replaceOrderIdPlaceholder(rawIntro, order.id)
             .replace(/\{total\}/g, formatPrice(order.total));
           const rawReference = settings.BANK_TRANSFER_REFERENCE_PREFIX || 'Bestellnummer #{orderId}';
-          const renderedReference = rawReference
-            .replace(/\{orderId\}/g, `#${shortOrderId}`)
+          const renderedReference = replaceOrderIdPlaceholder(rawReference, order.id)
             .replace(/\{total\}/g, formatPrice(order.total));
           const outroText = settings.BANK_TRANSFER_EMAIL_OUTRO || settings.BANK_TRANSFER_INSTRUCTIONS || 'Nach Eingang Ihrer Überweisung wird Ihre Bestellung umgehend vorbereitet und an Sie versendet.';
+          const renderedOutro = replaceOrderIdPlaceholder(outroText, order.id)
+            .replace(/\{total\}/g, formatPrice(order.total));
 
           return (
             <div className="mt-8 rounded-lg p-6 border border-[#fed7aa] bg-[#fff7ed] text-[#1e293b] shadow-sm">
@@ -276,9 +305,9 @@ export default async function CheckoutSuccessPage({
                   <strong className="text-[#c2410c] font-bold">{renderedReference}</strong>
                 </div>
               </div>
-              {outroText && (
+              {renderedOutro && (
                 <p className="text-xs text-[#9a3412] leading-relaxed italic">
-                  {outroText.replace(/\{orderId\}/g, `#${shortOrderId}`).replace(/\{total\}/g, formatPrice(order.total))}
+                  {renderedOutro}
                 </p>
               )}
             </div>

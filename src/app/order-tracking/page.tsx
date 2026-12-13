@@ -129,7 +129,7 @@ export default async function TrackingPage({ searchParams }: { searchParams: Pro
           <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
             <p className="text-xs text-gray-500 uppercase tracking-widest mb-1">{t('order_number_label')}</p>
             <p className="text-lg font-bold text-gray-900 mb-3">
-              {order.id.split('-')[0].toUpperCase()}
+              #{order.id.slice(-6).toUpperCase()}
             </p>
 
             {customerName && (

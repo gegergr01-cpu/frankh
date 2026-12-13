@@ -418,6 +418,7 @@ export default function ThankYouPageForm({ initialSettings }: { initialSettings:
             </h4>
             <p className="text-xs text-[#431407] mb-4 leading-relaxed whitespace-pre-line">
               {(bankTransferEmailIntro || 'Bitte überweisen Sie den Gesamtbetrag...')
+                .replace(/#+\s*\{orderId\}/g, '#72AB53')
                 .replace(/\{orderId\}/g, '#72AB53')
                 .replace(/\{total\}/g, '402,69 €')}
             </p>
@@ -449,13 +450,18 @@ export default function ThankYouPageForm({ initialSettings }: { initialSettings:
               <div className="flex flex-col sm:flex-row sm:justify-between py-1">
                 <span className="text-[#7c2d12] font-medium">Verwendungszweck:</span>
                 <span className="font-bold text-[#c2410c]">
-                  {(bankTransferReferencePrefix || 'Bestellnummer #{orderId}').replace(/\{orderId\}/g, '#72AB53')}
+                  {(bankTransferReferencePrefix || 'Bestellnummer #{orderId}')
+                    .replace(/#+\s*\{orderId\}/g, '#72AB53')
+                    .replace(/\{orderId\}/g, '#72AB53')}
                 </span>
               </div>
             </div>
             {bankTransferEmailOutro && (
               <p className="text-xs text-[#9a3412] leading-relaxed italic">
-                {bankTransferEmailOutro.replace(/\{orderId\}/g, '#72AB53').replace(/\{total\}/g, '402,69 €')}
+                {bankTransferEmailOutro
+                  .replace(/#+\s*\{orderId\}/g, '#72AB53')
+                  .replace(/\{orderId\}/g, '#72AB53')
+                  .replace(/\{total\}/g, '402,69 €')}
               </p>
             )}
           </div>

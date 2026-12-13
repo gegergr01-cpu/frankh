@@ -158,7 +158,7 @@ export default async function OrderDetailsPage({
     day: 'numeric'
   });
   const currentStatus = statusLabels[order.status] || order.status;
-  const orderId = order.id.split('-')[0].toUpperCase();
+  const orderId = order.id.slice(-6).toUpperCase();
 
   const paymentMethodLabels: Record<string, string> = {
     STRIPE: t('payment_stripe'),

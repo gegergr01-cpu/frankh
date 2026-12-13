@@ -82,7 +82,7 @@ export default async function OrderDetailsPage({ params }: { params: Promise<{ i
       {/* Header */}
       <div className="flex justify-between items-center">
         <div className="flex items-center gap-3">
-          <h1 className="text-2xl font-bold text-gray-900">{t('order_number')}{order.id.split('-')[0]}</h1>
+          <h1 className="text-2xl font-bold text-gray-900">{t('order_number')}{order.id.slice(-6).toUpperCase()}</h1>
           <span className={`text-xs font-bold px-2.5 py-1 rounded-full ${order.paymentMethod === 'BANK_TRANSFER' ? 'bg-amber-100 text-amber-800 border border-amber-200' :
               order.paymentMethod === 'STRIPE' ? 'bg-indigo-100 text-indigo-800 border border-indigo-200' :
                 'bg-sky-100 text-sky-800 border border-sky-200'

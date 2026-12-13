@@ -45,7 +45,7 @@ export default function OrderTable({ orders }: { orders: any[] }) {
             orders.map((order) => (
               <tr key={order.id} className="hover:bg-gray-50">
                 <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
-                  #{order.id.split('-')[0]}
+                  #{order.id.slice(-6).toUpperCase()}
                   <span className={`ml-2 inline-block text-[10px] font-semibold px-2 py-0.5 rounded ${
                     order.paymentMethod === 'BANK_TRANSFER' ? 'bg-amber-100 text-amber-800' :
                     order.paymentMethod === 'STRIPE' ? 'bg-indigo-100 text-indigo-800' :

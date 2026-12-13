@@ -2,6 +2,7 @@
 
 import prisma from '@/lib/prisma';
 import { createClient } from '@/utils/supabase/server';
+import { formatOrderNumber } from '@/lib/orderNumber';
 import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
 import {
   getEligibleShippingMethods,
@@ -431,7 +432,7 @@ export async function processCheckout(
             currency,
             payment_method_types: ['card'],
             receipt_email: email || user.email,
-            description: `Bestellung #${order.id.split('-')[0].toUpperCase()}`,
+            description: `Bestellung #${formatOrderNumber(order.id)}`,
             metadata: {
               orderId: order.id,
               customerEmail: email || user.email,
