@@ -27,6 +27,7 @@ export default function Newsletter({ config }: { config?: any }) {
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (status === 'loading') return;
     const form = e.currentTarget;
     setStatus('loading');
     setMessage('');
@@ -37,7 +38,7 @@ export default function Newsletter({ config }: { config?: any }) {
     if (res.alreadySubscribed) {
       setStatus('already_subscribed');
       setMessage(res.error);
-      toast(res.error, { icon: '📬', duration: 6000 });
+      toast(res.error, { icon: '📬', duration: 7000 });
     } else if (res.error) {
       setStatus('error');
       setMessage(res.error);
@@ -88,9 +89,12 @@ export default function Newsletter({ config }: { config?: any }) {
                 </button>
               </div>
               {status === 'already_subscribed' && (
-                <div className="bg-amber-50 text-amber-900 border border-amber-200 rounded-md px-3.5 py-2.5 text-sm mt-1 flex items-start gap-2">
-                  <span className="shrink-0">📬</span>
-                  <span>{message}</span>
+                <div className="bg-amber-50 text-amber-900 border border-amber-300 rounded-md px-4 py-3 text-sm mt-1 flex items-start gap-2.5 shadow-xs">
+                  <span className="shrink-0 text-base leading-none mt-0.5">📬</span>
+                  <div>
+                    <p className="font-bold text-amber-950">Bereits für den Newsletter angemeldet</p>
+                    <p className="mt-0.5 leading-relaxed">{message}</p>
+                  </div>
                 </div>
               )}
               {status === 'error' && <div className="text-red-500 text-sm mt-1">{message}</div>}

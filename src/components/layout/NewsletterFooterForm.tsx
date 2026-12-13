@@ -18,6 +18,7 @@ export default function NewsletterFooterForm({ placeholder = 'E-Mail-Adresse' }:
 
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (isPending) return;
     setError('');
     setAlreadySubscribedMsg('');
 
@@ -28,7 +29,7 @@ export default function NewsletterFooterForm({ placeholder = 'E-Mail-Adresse' }:
       const res: any = await submitNewsletter(formData);
       if (res.alreadySubscribed) {
         setAlreadySubscribedMsg(res.error);
-        toast(res.error, { icon: '📬', duration: 6000 });
+        toast(res.error, { icon: '📬', duration: 7000 });
       } else if (res.error) {
         setError(res.error);
       } else {
@@ -58,9 +59,12 @@ export default function NewsletterFooterForm({ placeholder = 'E-Mail-Adresse' }:
         </button>
       </form>
       {alreadySubscribedMsg && (
-        <div className="mt-2.5 p-2.5 rounded-md bg-amber-50 border border-amber-200 text-amber-900 text-xs leading-relaxed flex items-start gap-2">
-          <span className="shrink-0">📬</span>
-          <span>{alreadySubscribedMsg}</span>
+        <div className="mt-2.5 p-3 rounded-md bg-amber-50 border border-amber-300 text-amber-900 text-xs leading-relaxed flex items-start gap-2 shadow-xs">
+          <span className="shrink-0 text-sm leading-none mt-0.5">📬</span>
+          <div>
+            <p className="font-bold text-amber-950">Bereits angemeldet</p>
+            <p className="mt-0.5">{alreadySubscribedMsg}</p>
+          </div>
         </div>
       )}
       {error && (

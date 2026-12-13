@@ -9,7 +9,7 @@ import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
 import prisma from '@/lib/prisma';
 
 const ALREADY_SUBSCRIBED_DE_MSG =
-  'Diese E-Mail-Adresse wurde bereits für unseren Newsletter angemeldet. Bitte überprüfen Sie Ihren Posteingang (auch im Spam-Ordner).';
+  'Sie sind mit dieser E-Mail-Adresse bereits für unseren Newsletter angemeldet. Bitte loggen Sie sich in Ihr E-Mail-Postfach ein und überprüfen Sie Ihren Posteingang (auch im Spam-Ordner).';
 
 export async function submitContactMessage(formData: FormData) {
   try {
@@ -84,7 +84,7 @@ export async function submitNewsletter(formData: FormData) {
       return { error: 'Zu viele Anfragen. Bitte versuchen Sie es später erneut.' };
     }
 
-    const email = String(formData.get('email') || '').trim().toLowerCase();
+    const email = String(formData.get('email') || '').replace(/\s+/g, '').toLowerCase();
 
     if (!email) {
       return { error: 'Bitte geben Sie eine gültige E-Mail-Adresse ein.' };
@@ -96,9 +96,10 @@ export async function submitNewsletter(formData: FormData) {
       return { error: 'Ungültige E-Mail-Adresse.' };
     }
 
-    // Check if this email has already been used to subscribe to the newsletter
-    const existingSubscriber = await prisma.newsletterSubscriber.findUnique({
-      where: { email },
+    // Check if this email has already been used to subscribe to the newsletter (case-insensitive)
+    // If already subscribed: NEVER send any email to the client or Admin!
+    const existingSubscriber = await prisma.newsletterSubscriber.findFirst({
+      where: { email: { equals: email, mode: 'insensitive' } },
       select: { id: true },
     });
 
@@ -109,7 +110,7 @@ export async function submitNewsletter(formData: FormData) {
       };
     }
 
-    // Persist subscriber before sending emails (race-condition safe via unique email constraint)
+    // Persist subscriber atomically BEFORE sending any emails (race-condition safe via unique email constraint)
     try {
       await prisma.newsletterSubscriber.create({
         data: { email },
