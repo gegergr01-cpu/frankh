@@ -83,7 +83,7 @@ export async function GET(request: Request) {
           update: {},
           create: { email: cleanEmail, isConfirmed: true, confirmedAt: new Date() },
         })
-        .catch(() => {});
+        .catch(() => { });
     }
 
     return NextResponse.redirect(`${baseUrl}/thank-you?newsletter=confirmed`);

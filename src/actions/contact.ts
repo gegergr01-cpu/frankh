@@ -138,7 +138,7 @@ export async function submitNewsletter(formData: FormData) {
 
     try {
       const { sendEmail, sendAdminNewsletterNotification, sendNewsletterWelcomeEmail } = await import('@/lib/mailer');
-      
+
       // Envio simultâneo e com await obrigatório para evitar terminação prematura em funções Serverless (Vercel)
       await Promise.allSettled([
         // 1. Notifica imediatamente o Administrador da nova subscrição
