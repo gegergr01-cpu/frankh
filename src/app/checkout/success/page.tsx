@@ -4,6 +4,12 @@ import { getTranslations, getLocale } from 'next-intl/server';
 import { getSettings } from '@/actions/settings';
 import { formatPriceNumber, defaultCurrencyOptions } from '@/lib/formatPrice';
 import { formatOrderNumber, replaceOrderIdPlaceholder } from '@/lib/orderNumber';
+import {
+  buildPayPalDirectPaymentUrl,
+  DEFAULT_PAYPAL_DIRECT_BUTTON_LABEL,
+  DEFAULT_PAYPAL_DIRECT_MODAL_INFO,
+  DEFAULT_PAYPAL_DIRECT_MODAL_TITLE,
+} from '@/lib/paypal';
 
 export const dynamic = 'force-dynamic';
 
@@ -314,6 +320,63 @@ export default async function CheckoutSuccessPage({
           );
         })()
       )}
+
+      {order.paymentMethod === 'PAYPAL' &&
+        order.status === 'PENDING' &&
+        (metadata?.paypalDirectMode || settings.PAYPAL_MODE === 'DIRECT_LINK') &&
+        (() => {
+          const directUrl = buildPayPalDirectPaymentUrl(
+            settings.PAYPAL_DIRECT_LINK,
+            order.total,
+            settings.currency || 'EUR',
+            settings.PAYPAL_DIRECT_APPEND_AMOUNT !== 'false'
+          );
+          if (!directUrl) return null;
+
+          const modalTitle =
+            (settings.PAYPAL_DIRECT_MODAL_TITLE || '').trim() || DEFAULT_PAYPAL_DIRECT_MODAL_TITLE;
+          const rawInfo =
+            (settings.PAYPAL_DIRECT_MODAL_INFO || '').trim() || DEFAULT_PAYPAL_DIRECT_MODAL_INFO;
+          const renderedInfo = replaceOrderIdPlaceholder(rawInfo, order.id).replace(
+            /\{total\}/g,
+            formatPrice(order.total)
+          );
+          const buttonLabel =
+            (settings.PAYPAL_DIRECT_BUTTON_LABEL || '').trim() ||
+            DEFAULT_PAYPAL_DIRECT_BUTTON_LABEL;
+
+          return (
+            <div className="mt-8 rounded-lg p-6 border border-blue-200 bg-blue-50/70 text-slate-800 shadow-sm space-y-4">
+              <h3 className="text-lg font-bold text-[#003087] flex items-center gap-2">
+                <span>💳</span> {modalTitle}
+              </h3>
+              <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-line">
+                {renderedInfo}
+              </p>
+              <div className="bg-white rounded-md p-4 border border-blue-100 text-sm space-y-2">
+                <div className="flex flex-col sm:flex-row sm:justify-between py-1 border-b border-blue-50">
+                  <span className="text-slate-600 font-medium">Verwendungszweck:</span>
+                  <strong className="text-[#003087] font-mono">Bestellnummer #{shortOrderId}</strong>
+                </div>
+                <div className="flex flex-col sm:flex-row sm:justify-between py-1">
+                  <span className="text-slate-600 font-medium">Gesamtbetrag:</span>
+                  <strong className="text-slate-900">{formatPrice(order.total)}</strong>
+                </div>
+              </div>
+              <div>
+                <a
+                  href={directUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center gap-2 bg-[#0070ba] hover:bg-[#003087] text-white font-bold py-3 px-7 rounded-lg shadow-sm transition-colors"
+                >
+                  <span>{buttonLabel}</span>
+                  <span>→</span>
+                </a>
+              </div>
+            </div>
+          );
+        })()}
 
       <div className="mt-8 text-center">
         <Link href="/shop" className="inline-block bg-orange-600 hover:bg-orange-700 text-white font-bold py-3 px-8 rounded transition-colors">

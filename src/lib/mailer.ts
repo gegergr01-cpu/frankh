@@ -1,6 +1,12 @@
 import nodemailer from 'nodemailer';
 import prisma from '@/lib/prisma';
 import { formatOrderNumber, replaceOrderIdPlaceholder } from '@/lib/orderNumber';
+import {
+  buildPayPalDirectPaymentUrl,
+  DEFAULT_PAYPAL_DIRECT_BUTTON_LABEL,
+  DEFAULT_PAYPAL_DIRECT_MODAL_INFO,
+  DEFAULT_PAYPAL_DIRECT_MODAL_TITLE,
+} from '@/lib/paypal';
 
 // HTML escape utility to prevent XSS in email templates
 function escapeHtml(str: string): string {
@@ -354,6 +360,59 @@ export async function sendClientOrderConfirmation(order: any, userEmail: string,
           ` : ''}
         </div>
       `;
+    } else if (order.paymentMethod === 'PAYPAL' && order.status === 'PENDING') {
+      const ppSettings = await prisma.setting.findMany({
+        where: {
+          key: {
+            in: [
+              'PAYPAL_MODE',
+              'PAYPAL_DIRECT_LINK',
+              'PAYPAL_DIRECT_APPEND_AMOUNT',
+              'PAYPAL_DIRECT_MODAL_TITLE',
+              'PAYPAL_DIRECT_MODAL_INFO',
+              'PAYPAL_DIRECT_BUTTON_LABEL',
+              'currency',
+            ],
+          },
+        },
+      });
+      const ppMap = ppSettings.reduce((acc, s) => ({ ...acc, [s.key]: s.value }), {} as Record<string, string>);
+      if (metadata?.paypalDirectMode || ppMap.PAYPAL_MODE === 'DIRECT_LINK') {
+        const directUrl = buildPayPalDirectPaymentUrl(
+          ppMap.PAYPAL_DIRECT_LINK,
+          order.total,
+          ppMap.currency || 'EUR',
+          ppMap.PAYPAL_DIRECT_APPEND_AMOUNT !== 'false'
+        );
+        if (directUrl) {
+          const ppTitle = (ppMap.PAYPAL_DIRECT_MODAL_TITLE || '').trim() || DEFAULT_PAYPAL_DIRECT_MODAL_TITLE;
+          const ppRawInfo = (ppMap.PAYPAL_DIRECT_MODAL_INFO || '').trim() || DEFAULT_PAYPAL_DIRECT_MODAL_INFO;
+          const ppRenderedInfo = replaceOrderIdPlaceholder(escapeHtml(ppRawInfo), order.id, { boldHtml: true })
+            .replace(/\{total\}/g, `<strong>${escapeHtml(formatPrice(order.total))}</strong>`)
+            .replace(/\n/g, '<br/>');
+          const ppButton = (ppMap.PAYPAL_DIRECT_BUTTON_LABEL || '').trim() || DEFAULT_PAYPAL_DIRECT_BUTTON_LABEL;
+
+          bankDetailsHtml = `
+            <div style="background-color: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px; padding: 20px; margin-top: 25px; margin-bottom: 25px;">
+              <h4 style="margin-top: 0; margin-bottom: 12px; color: #003087; font-size: 15px; font-weight: bold;">
+                💳 ${escapeHtml(ppTitle)}
+              </h4>
+              <p style="font-size: 13px; color: #1e3a8a; margin-bottom: 15px; line-height: 1.5;">
+                ${ppRenderedInfo}
+              </p>
+              <table style="width: 100%; font-size: 13px; color: #1e293b; line-height: 1.8; margin-bottom: 16px;">
+                <tr><td style="width: 150px; color: #1e40af;">Verwendungszweck:</td><td><strong style="color: #003087;">Bestellnummer #${orderId}</strong></td></tr>
+                <tr><td style="color: #1e40af;">Gesamtbetrag:</td><td><strong>${escapeHtml(formatPrice(order.total))}</strong></td></tr>
+              </table>
+              <p style="margin: 0;">
+                <a href="${escapeHtml(directUrl)}" style="background-color: #0070ba; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold; display: inline-block; font-size: 14px;">
+                  ${escapeHtml(ppButton)} &rarr;
+                </a>
+              </p>
+            </div>
+          `;
+        }
+      }
     }
 
     const html = `

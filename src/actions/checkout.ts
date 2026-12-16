@@ -2,7 +2,15 @@
 
 import prisma from '@/lib/prisma';
 import { createClient } from '@/utils/supabase/server';
-import { formatOrderNumber } from '@/lib/orderNumber';
+import { formatOrderNumber, replaceOrderIdPlaceholder } from '@/lib/orderNumber';
+import {
+  buildPayPalDirectPaymentUrl,
+  DEFAULT_PAYPAL_DIRECT_BUTTON_LABEL,
+  DEFAULT_PAYPAL_DIRECT_MODAL_INFO,
+  DEFAULT_PAYPAL_DIRECT_MODAL_TITLE,
+  validatePayPalDirectLink,
+} from '@/lib/paypal';
+import { formatPriceNumber, defaultCurrencyOptions } from '@/lib/formatPrice';
 import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
 import {
   getEligibleShippingMethods,
@@ -323,11 +331,17 @@ export async function processCheckout(
     const storeCurrencyCode = settingsMap.currency || 'EUR';
     const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || 'https://frankhausgeraete.de';
 
+    const paypalMode = settingsMap.PAYPAL_MODE === 'DIRECT_LINK' ? 'DIRECT_LINK' : 'API';
+    const isPayPalConfigured =
+      paypalMode === 'DIRECT_LINK'
+        ? validatePayPalDirectLink(settingsMap.PAYPAL_DIRECT_LINK).valid
+        : Boolean(settingsMap.PAYPAL_CLIENT_ID && settingsMap.PAYPAL_SECRET);
+
     // Helper to determine the best active fallback payment method
     const getFallbackPayment = () => {
       if (settingsMap.ENABLE_BANK_TRANSFER !== 'false') return 'BANK_TRANSFER';
       if (settingsMap.ENABLE_STRIPE !== 'false' && settingsMap.STRIPE_SECRET_KEY && settingsMap.STRIPE_SECRET_KEY.startsWith('sk_')) return 'STRIPE';
-      if (settingsMap.ENABLE_PAYPAL !== 'false' && settingsMap.PAYPAL_CLIENT_ID && settingsMap.PAYPAL_SECRET) return 'PAYPAL';
+      if (settingsMap.ENABLE_PAYPAL !== 'false' && isPayPalConfigured) return 'PAYPAL';
       return null;
     };
 
@@ -364,9 +378,7 @@ export async function processCheckout(
         };
       }
     } else if (paymentMethod === 'PAYPAL') {
-      const paypalClientId = settingsMap['PAYPAL_CLIENT_ID'];
-      const paypalSecret = settingsMap['PAYPAL_SECRET'];
-      if (!paypalClientId || !paypalSecret) {
+      if (!isPayPalConfigured) {
         // Trigger live supervision alert (email + in-app)
         const { sendAdminAlertEmail } = await import('@/lib/mailer');
         const { createNotification } = await import('@/lib/notifications');
@@ -394,6 +406,10 @@ export async function processCheckout(
           fallbackPaymentMethod: getFallbackPayment(),
         };
       }
+    }
+
+    if (paymentMethod === 'PAYPAL' && paypalMode === 'DIRECT_LINK') {
+      (orderMetadata as any).paypalDirectMode = true;
     }
 
     // Create the order with SERVER-VERIFIED total ONLY after confirming gateway validity
@@ -518,6 +534,63 @@ export async function processCheckout(
       }
     } 
     else if (paymentMethod === 'PAYPAL') {
+      // Option 2: PayPal Direct Payment Link (modal + server-verified PENDING order)
+      if (paypalMode === 'DIRECT_LINK') {
+        const appendAmount = settingsMap['PAYPAL_DIRECT_APPEND_AMOUNT'] !== 'false';
+        const directUrl = buildPayPalDirectPaymentUrl(
+          settingsMap['PAYPAL_DIRECT_LINK'],
+          verifiedTotal,
+          storeCurrencyCode,
+          appendAmount
+        );
+
+        if (!directUrl) {
+          return {
+            error: "payment_unavailable",
+            unavailableMethod: 'PAYPAL',
+            fallbackPaymentMethod: getFallbackPayment(),
+          };
+        }
+
+        // Order stays PENDING (never auto-PAID without verified API capture);
+        // finalizeOrder sends confirmation email (with PayPal link) + invoice PDF + admin notification.
+        const { finalizeOrder } = await import('@/lib/orderFinalizer');
+        await finalizeOrder(order.id).catch(e => console.error('PayPal direct link finalization failed', e));
+
+        const currencyOptions = {
+          currencySymbol: settingsMap.currencySymbol || defaultCurrencyOptions.currencySymbol,
+          currencyPosition: (settingsMap.currencyPosition as any) || defaultCurrencyOptions.currencyPosition,
+          thousandSeparator: settingsMap.thousandSeparator !== undefined ? settingsMap.thousandSeparator : defaultCurrencyOptions.thousandSeparator,
+          decimalSeparator: settingsMap.decimalSeparator || defaultCurrencyOptions.decimalSeparator,
+          taxIncludedInPrice: settingsMap.TAX_INCLUDED_IN_PRICE === 'true',
+          defaultVatRate: Number(settingsMap.DEFAULT_VAT_RATE) || 19,
+        };
+        const formattedTotal = formatPriceNumber(verifiedTotal, currencyOptions);
+        const modalTitle = (settingsMap['PAYPAL_DIRECT_MODAL_TITLE'] || '').trim() || DEFAULT_PAYPAL_DIRECT_MODAL_TITLE;
+        const rawModalInfo = (settingsMap['PAYPAL_DIRECT_MODAL_INFO'] || '').trim() || DEFAULT_PAYPAL_DIRECT_MODAL_INFO;
+        const renderedModalInfo = replaceOrderIdPlaceholder(rawModalInfo, order.id)
+          .replace(/\{total\}/g, formattedTotal);
+        const buttonLabel = (settingsMap['PAYPAL_DIRECT_BUTTON_LABEL'] || '').trim() || DEFAULT_PAYPAL_DIRECT_BUTTON_LABEL;
+
+        return {
+          success: true,
+          orderId: order.id,
+          orderNumber: formatOrderNumber(order.id),
+          directPaypal: {
+            orderId: order.id,
+            orderNumber: formatOrderNumber(order.id),
+            url: directUrl,
+            total: verifiedTotal,
+            formattedTotal,
+            modalTitle,
+            modalInfo: renderedModalInfo,
+            buttonLabel,
+            successUrl: `/checkout/success?orderId=${order.id}`,
+          },
+        };
+      }
+
+      // Option 1: PayPal REST API v2
       const paypalClientId = settingsMap['PAYPAL_CLIENT_ID'];
       const paypalSecret = settingsMap['PAYPAL_SECRET'];
       

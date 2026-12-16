@@ -4,6 +4,7 @@ import prisma from '@/lib/prisma';
 import { revalidatePath, updateTag } from 'next/cache';
 import { requireAdmin } from '@/lib/auth';
 import { createClient } from '@/utils/supabase/server';
+import { validatePayPalDirectLink } from '@/lib/paypal';
 
 const SENSITIVE_SETTING_KEYS = new Set([
   'STRIPE_SECRET_KEY',
@@ -91,6 +92,21 @@ export async function updateSetting(key: string, value: string) {
 export async function updateSettingsBatch(settingsMap: Record<string, string>) {
   await requireAdmin();
   try {
+    // Security validation: if PayPal Direct Link is provided, enforce official HTTPS PayPal domain
+    if (
+      settingsMap.PAYPAL_DIRECT_LINK !== undefined &&
+      settingsMap.PAYPAL_DIRECT_LINK.trim().length > 0
+    ) {
+      const check = validatePayPalDirectLink(settingsMap.PAYPAL_DIRECT_LINK);
+      if (!check.valid) {
+        return { error: check.error || 'Ungültiger PayPal-Zahlungslink.' };
+      }
+      settingsMap = {
+        ...settingsMap,
+        PAYPAL_DIRECT_LINK: check.normalizedUrl!,
+      };
+    }
+
     const transactions = Object.entries(settingsMap).map(([key, value]) => {
       return prisma.setting.upsert({
         where: { key },
