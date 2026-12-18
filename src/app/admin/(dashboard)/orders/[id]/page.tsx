@@ -3,6 +3,7 @@ import { requireAdmin } from '@/lib/auth';
 import { notFound } from 'next/navigation';
 import DeliveryTracker from '@/components/admin/DeliveryTracker';
 import OrderCustomerManager from '@/components/admin/OrderCustomerManager';
+import AdminPayPalDirectPanel from '@/components/admin/AdminPayPalDirectPanel';
 import Price from '@/components/Price';
 import { getTranslations } from 'next-intl/server';
 import Image from "next/image";
@@ -100,7 +101,19 @@ export default async function OrderDetailsPage({ params }: { params: Promise<{ i
         <a href="/admin/orders" className="text-sm font-medium text-gray-600 hover:text-gray-900">{t('back_to_orders')}</a>
       </div>
 
-      {order.status === 'PENDING' && order.paymentMethod !== 'BANK_TRANSFER' && (
+      {order.paymentMethod === 'PAYPAL' && (orderMeta?.paypalDirectMode || orderMeta?.paymentProofUrl) ? (
+        <AdminPayPalDirectPanel
+          orderId={order.id}
+          orderNumber={order.id.slice(-6).toUpperCase()}
+          status={order.status}
+          paypalDirectState={orderMeta?.paypalDirectState}
+          paymentProofUrl={orderMeta?.paymentProofUrl}
+          paymentProofFileName={orderMeta?.paymentProofFileName}
+          paymentProofNote={orderMeta?.paymentProofNote}
+          paymentProofSubmittedAt={orderMeta?.paymentProofSubmittedAt}
+          adminConfirmedAt={orderMeta?.adminConfirmedAt}
+        />
+      ) : order.status === 'PENDING' && order.paymentMethod !== 'BANK_TRANSFER' && (
         <div className="bg-amber-50 border border-amber-200 rounded-lg p-4 text-sm text-amber-900 flex items-start gap-3">
           <span className="text-xl">⚠️</span>
           <div>

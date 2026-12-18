@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useCartStore } from '@/store/cartStore';
 import Link from 'next/link';
+import PayPalDirectWaitingPanel, { type PayPalDirectWaitingData } from '@/components/checkout/PayPalDirectWaitingPanel';
 import {
   processCheckout,
   validateCoupon,
@@ -162,27 +163,7 @@ export default function CheckoutClient({ settings, zones }: CheckoutClientProps)
     fallbackMethod: string;
   } | null>(null);
 
-  const [directPaypalModal, setDirectPaypalModal] = useState<{
-    orderId: string;
-    orderNumber: string;
-    url: string;
-    total: number;
-    formattedTotal: string;
-    modalTitle: string;
-    modalInfo: string;
-    buttonLabel: string;
-    successUrl: string;
-  } | null>(null);
-  const [copiedField, setCopiedField] = useState<'order' | 'amount' | null>(null);
-  const [paypalLinkOpened, setPaypalLinkOpened] = useState(false);
-
-  const copyText = (text: string, field: 'order' | 'amount') => {
-    if (typeof navigator !== 'undefined' && navigator.clipboard) {
-      navigator.clipboard.writeText(text).catch(() => {});
-      setCopiedField(field);
-      setTimeout(() => setCopiedField(null), 2000);
-    }
-  };
+  const [directPaypalModal, setDirectPaypalModal] = useState<PayPalDirectWaitingData | null>(null);
 
   useEffect(() => {
     const errorParam = searchParams.get('error');
@@ -355,8 +336,8 @@ export default function CheckoutClient({ settings, zones }: CheckoutClientProps)
     }
 
     if (res.directPaypal) {
-      clearCart();
-      setPaypalLinkOpened(false);
+      // Do NOT clear cart or redirect yet — order is only validated once customer uploads proof (Option 1)
+      // or Admin confirms receipt on PayPal (Option 2).
       setDirectPaypalModal(res.directPaypal);
       setIsProcessing(false);
       return;
@@ -420,94 +401,26 @@ export default function CheckoutClient({ settings, zones }: CheckoutClientProps)
 
   if (directPaypalModal) {
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/65 backdrop-blur-xs p-4 overflow-y-auto">
-        <div className="w-full max-w-lg bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto">
-          {/* PayPal Blue Header */}
-          <div className="bg-gradient-to-r from-[#003087] to-[#0070ba] px-6 py-5 text-white flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
-                <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
-                </svg>
-              </div>
-              <div>
-                <h2 className="text-lg font-extrabold tracking-tight">{directPaypalModal.modalTitle}</h2>
-                <p className="text-xs text-blue-100">Bestellung #{directPaypalModal.orderNumber} erfolgreich gespeichert</p>
-              </div>
-            </div>
-          </div>
-
-          <div className="p-6 space-y-5">
-            {/* Key Order Reference & Amount Card with 1-Click Copy */}
-            <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-3">
-              <div className="flex items-center justify-between gap-3 pb-2.5 border-b border-slate-200">
-                <div>
-                  <div className="text-[11px] uppercase tracking-wider font-semibold text-slate-500">Bestellnummer (Verwendungszweck)</div>
-                  <div className="text-base font-black font-mono text-slate-900">#{directPaypalModal.orderNumber}</div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => copyText(`#${directPaypalModal.orderNumber}`, 'order')}
-                  className="px-3 py-1.5 rounded-lg text-xs font-bold border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 transition cursor-pointer"
-                >
-                  {copiedField === 'order' ? '✓ Kopiert' : 'Kopieren'}
-                </button>
-              </div>
-
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <div className="text-[11px] uppercase tracking-wider font-semibold text-slate-500">Zu zahlender Betrag</div>
-                  <div className="text-xl font-black text-[#003087]">{directPaypalModal.formattedTotal}</div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => copyText(directPaypalModal.total.toFixed(2).replace('.', ','), 'amount')}
-                  className="px-3 py-1.5 rounded-lg text-xs font-bold border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 transition cursor-pointer"
-                >
-                  {copiedField === 'amount' ? '✓ Kopiert' : 'Betrag kopieren'}
-                </button>
-              </div>
-            </div>
-
-            {/* Admin Configurable Instructions */}
-            <div className="rounded-xl bg-blue-50/70 border border-blue-200 p-4 text-sm text-slate-700 leading-relaxed whitespace-pre-line">
-              {directPaypalModal.modalInfo}
-            </div>
-
-            {/* Primary PayPal Payment Button */}
-            <div className="space-y-3 pt-1">
-              <a
-                href={directPaypalModal.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() => setPaypalLinkOpened(true)}
-                className="w-full inline-flex items-center justify-center gap-2 bg-[#0070ba] hover:bg-[#003087] text-white font-extrabold text-base py-4 px-6 rounded-xl shadow-md transition-colors"
-              >
-                <span>{directPaypalModal.buttonLabel}</span>
-                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
-                </svg>
-              </a>
-
-              {paypalLinkOpened && (
-                <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-medium text-center">
-                  PayPal wurde in einem neuen Tab geöffnet. Nach Abschluss der Zahlung können Sie unten Ihre Bestellbestätigung ansehen.
-                </div>
-              )}
-
-              <button
-                type="button"
-                onClick={() => router.push(directPaypalModal.successUrl)}
-                className="w-full py-2.5 px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-sm transition cursor-pointer"
-              >
-                Zur Bestellbestätigung &amp; Übersicht →
-              </button>
-            </div>
-
-            <p className="text-[11px] text-center text-slate-500 leading-relaxed">
-              Eine Bestellbestätigung inklusive Rechnung und PayPal-Zahlungslink wurde ebenfalls an Ihre E-Mail-Adresse gesendet.
-            </p>
-          </div>
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 backdrop-blur-xs p-4 overflow-y-auto">
+        <div className="w-full my-auto py-4">
+          <PayPalDirectWaitingPanel
+            data={directPaypalModal}
+            onConfirmed={() => {
+              const target = directPaypalModal.successUrl;
+              clearCart();
+              setDirectPaypalModal(null);
+              router.push(target);
+            }}
+            onCancel={() => {
+              if (
+                confirm(
+                  'Möchten Sie dieses Fenster wirklich schließen? Ihre Bestellung bleibt im Status „Ausstehend“, bis die PayPal-Zahlung bestätigt wurde.'
+                )
+              ) {
+                setDirectPaypalModal(null);
+              }
+            }}
+          />
         </div>
       </div>
     );

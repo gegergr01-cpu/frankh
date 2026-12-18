@@ -29,15 +29,19 @@ export async function finalizeOrder(orderId: string) {
       return;
     }
 
-    // Parse order metadata for customer name and real customer checkout email
+    // Parse order metadata for customer name, email, and idempotency flag
     let customerName = 'Client';
     let customerEmail = order.user?.email || '';
+    let parsedMetadata: Record<string, any> | null = null;
 
     if (order.destinationAddress) {
       try {
         const metadata = typeof order.destinationAddress === 'string'
           ? JSON.parse(order.destinationAddress)
           : order.destinationAddress;
+        if (metadata && typeof metadata === 'object') {
+          parsedMetadata = metadata;
+        }
         const billing = metadata?.billing || metadata?.shipping;
         if (billing?.firstName) {
           customerName = `${billing.firstName} ${billing.lastName || ''}`.trim();
@@ -47,6 +51,24 @@ export async function finalizeOrder(orderId: string) {
         }
       } catch (e) {
         // Metadata parse failed, use default name
+      }
+    }
+
+    // Idempotency guard: never decrement stock or send duplicate confirmation emails twice for the same order
+    if (parsedMetadata?.orderFinalized === true) {
+      return;
+    }
+
+    if (parsedMetadata) {
+      try {
+        parsedMetadata.orderFinalized = true;
+        parsedMetadata.finalizedAt = new Date().toISOString();
+        await prisma.order.update({
+          where: { id: order.id },
+          data: { destinationAddress: JSON.stringify(parsedMetadata) },
+        });
+      } catch (e) {
+        console.error('[finalizeOrder] Failed to persist finalized flag', e);
       }
     }
 

@@ -10,6 +10,8 @@ import {
   DEFAULT_PAYPAL_DIRECT_MODAL_TITLE,
   validatePayPalDirectLink,
 } from '@/lib/paypal';
+import { createOrderProofToken, verifyOrderProofToken } from '@/lib/paypalProofToken';
+import { uploadBufferToR2 } from '@/lib/r2';
 import { formatPriceNumber, defaultCurrencyOptions } from '@/lib/formatPrice';
 import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
 import {
@@ -410,6 +412,7 @@ export async function processCheckout(
 
     if (paymentMethod === 'PAYPAL' && paypalMode === 'DIRECT_LINK') {
       (orderMetadata as any).paypalDirectMode = true;
+      (orderMetadata as any).paypalDirectState = 'AWAITING_PAYMENT';
     }
 
     // Create the order with SERVER-VERIFIED total ONLY after confirming gateway validity
@@ -552,11 +555,6 @@ export async function processCheckout(
           };
         }
 
-        // Order stays PENDING (never auto-PAID without verified API capture);
-        // finalizeOrder sends confirmation email (with PayPal link) + invoice PDF + admin notification.
-        const { finalizeOrder } = await import('@/lib/orderFinalizer');
-        await finalizeOrder(order.id).catch(e => console.error('PayPal direct link finalization failed', e));
-
         const currencyOptions = {
           currencySymbol: settingsMap.currencySymbol || defaultCurrencyOptions.currencySymbol,
           currencyPosition: (settingsMap.currencyPosition as any) || defaultCurrencyOptions.currencyPosition,
@@ -566,19 +564,57 @@ export async function processCheckout(
           defaultVatRate: Number(settingsMap.DEFAULT_VAT_RATE) || 19,
         };
         const formattedTotal = formatPriceNumber(verifiedTotal, currencyOptions);
+        const shortOrderNo = formatOrderNumber(order.id);
         const modalTitle = (settingsMap['PAYPAL_DIRECT_MODAL_TITLE'] || '').trim() || DEFAULT_PAYPAL_DIRECT_MODAL_TITLE;
         const rawModalInfo = (settingsMap['PAYPAL_DIRECT_MODAL_INFO'] || '').trim() || DEFAULT_PAYPAL_DIRECT_MODAL_INFO;
         const renderedModalInfo = replaceOrderIdPlaceholder(rawModalInfo, order.id)
           .replace(/\{total\}/g, formattedTotal);
         const buttonLabel = (settingsMap['PAYPAL_DIRECT_BUTTON_LABEL'] || '').trim() || DEFAULT_PAYPAL_DIRECT_BUTTON_LABEL;
+        const proofToken = createOrderProofToken(order.id);
+
+        // Do NOT finalize/confirm the order yet!
+        // The order stays PENDING (AWAITING_PAYMENT) until EITHER:
+        //  - Option 1: Customer uploads payment proof (submitPayPalPaymentProof)
+        //  - Option 2: Admin verifies receipt on PayPal and clicks Confirm in /admin/orders/[id]
+        // Notify Admin right away so they can watch for the incoming PayPal payment & confirm via Option 2.
+        try {
+          const { sendAdminAlertEmail } = await import('@/lib/mailer');
+          const { createNotification } = await import('@/lib/notifications');
+          const customerFullName = `${firstName || ''} ${lastName || ''}`.trim() || email;
+          await Promise.allSettled([
+            sendAdminAlertEmail({
+              title: `⏳ Neue PayPal-Bestellung #${shortOrderNo} wartet auf Zahlung`,
+              message: `Der Kunde ${customerFullName} (${email}) hat eine Bestellung über ${formattedTotal} per PayPal-Direktlink ausgelöst. Die Bestellung ist noch NICHT bestätigt und wartet auf einen Zahlungsnachweis des Kunden oder Ihre manuelle Zahlungsbestätigung im Adminbereich: ${baseUrl}/admin/orders/${order.id}`,
+              details: {
+                Bestellnummer: `#${shortOrderNo}`,
+                Kunde: `${customerFullName} (${email})`,
+                Betrag: formattedTotal,
+                Status: 'Ausstehend (Wartet auf PayPal-Zahlung)',
+              },
+            }),
+            createNotification({
+              isAdmin: true,
+              type: 'ORDER',
+              message: JSON.stringify({
+                key: 'new_order_from',
+                name: `${customerFullName} (PayPal wartend)`,
+                amount: formattedTotal,
+              }),
+              link: `/admin/orders/${order.id}`,
+            }),
+          ]);
+        } catch (notifyErr) {
+          console.error('[PayPal Direct] Admin pending notification failed:', notifyErr);
+        }
 
         return {
           success: true,
           orderId: order.id,
-          orderNumber: formatOrderNumber(order.id),
+          orderNumber: shortOrderNo,
           directPaypal: {
             orderId: order.id,
-            orderNumber: formatOrderNumber(order.id),
+            orderNumber: shortOrderNo,
+            proofToken,
             url: directUrl,
             total: verifiedTotal,
             formattedTotal,
@@ -734,5 +770,182 @@ export async function confirmStripePaymentIntent(orderId: string, paymentIntentI
   } catch (error: any) {
     console.error("[confirmStripePaymentIntent] Error:", error);
     return { error: "Fehler bei der Zahlungsbestätigung. Bitte kontaktieren Sie den Support." };
+  }
+}
+
+/**
+ * Option 1: Customer uploads payment proof (screenshot or PDF) for a PayPal Direct Link order.
+ * Uploads securely to Cloudflare R2, validates the order, notifies Admin with the proof link,
+ * and triggers order finalization (confirmation email + PDF invoice + stock decrement).
+ */
+export async function submitPayPalPaymentProof(formData: FormData) {
+  try {
+    const ip = await getClientIp();
+    const rl = await checkRateLimit(`paypal_proof_${ip}`, 10, 600);
+    if (!rl.success) {
+      return { error: 'Zu viele Anfragen. Bitte warten Sie einen Moment.' };
+    }
+
+    const orderId = String(formData.get('orderId') || '').trim();
+    const proofToken = String(formData.get('proofToken') || '').trim();
+    const referenceNote = String(formData.get('referenceNote') || '').trim().slice(0, 300);
+    const file = formData.get('file') as File | null;
+
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    if (!orderId || !uuidRegex.test(orderId) || !verifyOrderProofToken(orderId, proofToken)) {
+      return { error: 'Ungültige oder abgelaufene Bestellreferenz.' };
+    }
+
+    if (!file || typeof file.arrayBuffer !== 'function' || file.size === 0) {
+      return { error: 'Bitte wählen Sie einen Zahlungsnachweis (Screenshot oder PDF) aus.' };
+    }
+
+    const ALLOWED_PROOF_MIMES = new Set([
+      'image/jpeg',
+      'image/jpg',
+      'image/png',
+      'image/webp',
+      'application/pdf',
+    ]);
+    if (!ALLOWED_PROOF_MIMES.has(file.type)) {
+      return { error: 'Nur Bilder (JPG, PNG, WebP) oder PDF-Dateien sind als Zahlungsnachweis erlaubt.' };
+    }
+
+    if (file.size > 10 * 1024 * 1024) {
+      return { error: 'Die Datei ist zu groß (max. 10 MB).' };
+    }
+
+    const order = await prisma.order.findUnique({
+      where: { id: orderId },
+      include: { user: true },
+    });
+
+    if (!order || order.paymentMethod !== 'PAYPAL') {
+      return { error: 'Bestellung nicht gefunden.' };
+    }
+
+    const buffer = Buffer.from(await file.arrayBuffer());
+    const proofUrl = await uploadBufferToR2(buffer, {
+      folder: 'payment-proofs',
+      filename: `proof-${formatOrderNumber(order.id)}-${file.name}`,
+      contentType: file.type,
+      optimizeImage: file.type !== 'application/pdf',
+    });
+
+    let metadata: Record<string, any> = {};
+    if (order.destinationAddress) {
+      try {
+        const parsed = JSON.parse(order.destinationAddress);
+        if (parsed && typeof parsed === 'object') metadata = parsed;
+      } catch {
+        // ignore
+      }
+    }
+
+    metadata.paypalDirectMode = true;
+    metadata.paypalDirectState = order.status === 'PAID' ? 'ADMIN_CONFIRMED' : 'PROOF_SUBMITTED';
+    metadata.paymentProofUrl = proofUrl;
+    metadata.paymentProofFileName = file.name;
+    metadata.paymentProofNote = referenceNote || undefined;
+    metadata.paymentProofSubmittedAt = new Date().toISOString();
+
+    const nextStatus = order.status === 'PENDING' ? 'PROCESSING' : order.status;
+
+    await prisma.order.update({
+      where: { id: order.id },
+      data: {
+        status: nextStatus as any,
+        destinationAddress: JSON.stringify(metadata),
+      },
+    });
+
+    // Finalize order (idempotent: sends official confirmation email + PDF invoice + decrements stock once)
+    const { finalizeOrder } = await import('@/lib/orderFinalizer');
+    await finalizeOrder(order.id).catch((e) =>
+      console.error('[submitPayPalPaymentProof] finalizeOrder failed:', e)
+    );
+
+    // Send dedicated Admin alert with direct clickable link to the uploaded proof
+    try {
+      const { sendAdminAlertEmail } = await import('@/lib/mailer');
+      const shortOrderNo = formatOrderNumber(order.id);
+      const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || 'https://frankhausgeraete.de';
+      const customerName = metadata?.billing
+        ? `${metadata.billing.firstName || ''} ${metadata.billing.lastName || ''}`.trim()
+        : order.user?.email || 'Kunde';
+
+      await sendAdminAlertEmail({
+        title: `📎 PayPal-Zahlungsnachweis hochgeladen — Bestellung #${shortOrderNo}`,
+        message: `Der Kunde ${customerName} hat soeben einen Zahlungsnachweis für Bestellung #${shortOrderNo} hochgeladen. Nachweis direkt ansehen: ${proofUrl} — Bestellung im Admin prüfen: ${baseUrl}/admin/orders/${order.id}`,
+        details: {
+          Bestellnummer: `#${shortOrderNo}`,
+          Kunde: customerName,
+          Betrag: `${order.total.toFixed(2)} €`,
+          Nachweis: proofUrl,
+          ...(referenceNote ? { Hinweis: referenceNote } : {}),
+        },
+      });
+    } catch (err) {
+      console.error('[submitPayPalPaymentProof] Admin proof alert failed:', err);
+    }
+
+    return {
+      success: true,
+      orderId: order.id,
+      proofUrl,
+      status: nextStatus,
+    };
+  } catch (error: any) {
+    console.error('[submitPayPalPaymentProof] Error:', error);
+    return { error: 'Fehler beim Hochladen des Zahlungsnachweises. Bitte versuchen Sie es erneut.' };
+  }
+}
+
+/**
+ * Option 2 (Live Polling): Lets the waiting PayPal checkout modal check whether the
+ * Admin has already confirmed receipt of the PayPal payment (or proof was submitted).
+ */
+export async function checkPayPalDirectOrderStatus(orderId: string, proofToken: string) {
+  try {
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    if (!orderId || !uuidRegex.test(orderId) || !verifyOrderProofToken(orderId, proofToken)) {
+      return { confirmed: false, error: 'invalid_token' };
+    }
+
+    const order = await prisma.order.findUnique({
+      where: { id: orderId },
+      select: { status: true, destinationAddress: true },
+    });
+
+    if (!order) {
+      return { confirmed: false, error: 'not_found' };
+    }
+
+    let meta: Record<string, any> = {};
+    if (order.destinationAddress) {
+      try {
+        const parsed = JSON.parse(order.destinationAddress);
+        if (parsed && typeof parsed === 'object') meta = parsed;
+      } catch {
+        // ignore
+      }
+    }
+
+    const confirmed =
+      order.status === 'PAID' ||
+      order.status === 'PROCESSING' ||
+      order.status === 'SHIPPED' ||
+      order.status === 'DELIVERED' ||
+      meta.paypalDirectState === 'PROOF_SUBMITTED' ||
+      meta.paypalDirectState === 'ADMIN_CONFIRMED';
+
+    return {
+      confirmed,
+      status: order.status,
+      paypalDirectState: meta.paypalDirectState || 'AWAITING_PAYMENT',
+      paymentProofUrl: meta.paymentProofUrl || null,
+    };
+  } catch {
+    return { confirmed: false };
   }
 }

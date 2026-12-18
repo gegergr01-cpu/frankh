@@ -657,9 +657,35 @@ export async function getOrders() {
 export async function updateOrderStatus(orderId: string, status: any) {
   await requireAdmin();
   try {
+    const existing = await prisma.order.findUnique({
+      where: { id: orderId },
+      select: { id: true, paymentMethod: true, status: true, destinationAddress: true },
+    });
+
     const dataToUpdate: any = { status };
     if (status === 'DELIVERED') {
       dataToUpdate.deliveredAt = new Date();
+    }
+
+    let shouldFinalizePayPalDirect = false;
+    if (existing && existing.paymentMethod === 'PAYPAL' && status === 'PAID') {
+      let meta: Record<string, any> = {};
+      if (existing.destinationAddress) {
+        try {
+          const parsed = JSON.parse(existing.destinationAddress);
+          if (parsed && typeof parsed === 'object') meta = parsed;
+        } catch {
+          // ignore
+        }
+      }
+      if (meta.paypalDirectMode) {
+        meta.paypalDirectState = 'ADMIN_CONFIRMED';
+        meta.adminConfirmedAt = new Date().toISOString();
+        dataToUpdate.destinationAddress = JSON.stringify(meta);
+        if (!meta.orderFinalized) {
+          shouldFinalizePayPalDirect = true;
+        }
+      }
     }
 
     const updatedOrder = await (prisma.order.update as any)({
@@ -667,6 +693,13 @@ export async function updateOrderStatus(orderId: string, status: any) {
       data: dataToUpdate,
       include: { user: true }
     });
+
+    if (shouldFinalizePayPalDirect) {
+      const { finalizeOrder } = await import('@/lib/orderFinalizer');
+      await finalizeOrder(orderId).catch((e) =>
+        console.error('[updateOrderStatus] PayPal direct finalizeOrder failed:', e)
+      );
+    }
 
     try {
       if (status === 'SHIPPED' || status === 'CANCELLED' || status === 'DELIVERED') {
@@ -680,9 +713,75 @@ export async function updateOrderStatus(orderId: string, status: any) {
     }
 
     revalidatePath('/admin/orders');
+    revalidatePath(`/admin/orders/${orderId}`);
+    revalidatePath('/checkout/success');
     return { success: true };
   } catch (error) {
     return { error: "Error updating status." };
+  }
+}
+
+/**
+ * Option 2: Admin manually confirms receipt of a PayPal Direct Link payment after
+ * checking their PayPal account / notification. Marks the order PAID, triggers
+ * finalization (confirmation email + PDF invoice + stock decrement if not already run),
+ * and immediately unlocks the customer's waiting checkout screen.
+ */
+export async function confirmPayPalDirectPayment(orderId: string) {
+  await requireAdmin();
+  try {
+    const order = await prisma.order.findUnique({
+      where: { id: orderId },
+      include: { user: true },
+    });
+    if (!order) {
+      return { error: 'Bestellung nicht gefunden.' };
+    }
+
+    let meta: Record<string, any> = {};
+    if (order.destinationAddress) {
+      try {
+        const parsed = JSON.parse(order.destinationAddress);
+        if (parsed && typeof parsed === 'object') meta = parsed;
+      } catch {
+        // ignore
+      }
+    }
+
+    const alreadyFinalized = Boolean(meta.orderFinalized);
+    meta.paypalDirectMode = true;
+    meta.paypalDirectState = 'ADMIN_CONFIRMED';
+    meta.adminConfirmedAt = new Date().toISOString();
+
+    await prisma.order.update({
+      where: { id: order.id },
+      data: {
+        status: 'PAID',
+        destinationAddress: JSON.stringify(meta),
+      },
+    });
+
+    if (!alreadyFinalized) {
+      const { finalizeOrder } = await import('@/lib/orderFinalizer');
+      await finalizeOrder(order.id).catch((e) =>
+        console.error('[confirmPayPalDirectPayment] finalizeOrder failed:', e)
+      );
+    } else if (order.user?.email) {
+      // Order was already finalized via customer proof upload; send a clean PAID status confirmation
+      const { sendOrderStatusUpdate } = await import('@/lib/mailer');
+      const customerEmail = meta?.billing?.email || order.user.email;
+      await sendOrderStatusUpdate(order, customerEmail, 'PAID').catch((e) =>
+        console.error('[confirmPayPalDirectPayment] status email failed:', e)
+      );
+    }
+
+    revalidatePath('/admin/orders');
+    revalidatePath(`/admin/orders/${orderId}`);
+    revalidatePath('/checkout/success');
+    return { success: true };
+  } catch (error: any) {
+    console.error('[confirmPayPalDirectPayment] Error:', error);
+    return { error: 'Fehler beim Bestätigen der PayPal-Zahlung.' };
   }
 }
 
