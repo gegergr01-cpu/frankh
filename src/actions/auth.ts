@@ -203,11 +203,9 @@ export async function getUserRole() {
   try {
     const session = await getSessionFromCookies();
     if (!session) return null;
-    const dbUser = await prisma.user.findUnique({
-      where: { id: session.uid },
-      select: { role: true },
-    });
-    if (dbUser) return dbUser.role;
+    // Session cookie is HMAC-SHA256 signed — returning its role avoids a Postgres lookup on every page load
+    // (privileged admin pages and mutations still verify the user in DB via requireAdmin()).
+    return session.role;
   } catch (e) {
     console.error('Error fetching user role', e);
   }

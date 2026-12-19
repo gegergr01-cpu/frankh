@@ -1,33 +1,40 @@
 import prisma from '@/lib/prisma';
+import { unstable_cache } from 'next/cache';
 import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
 import ProductCard from '@/components/shop/ProductCard';
 
-export const revalidate = 3600;
+export const revalidate = 86400;
+
+const getCachedHotProducts = unstable_cache(
+  async () =>
+    prisma.product.findMany({
+      where: { isDeleted: false },
+      select: {
+        id: true,
+        title: true,
+        slug: true,
+        price: true,
+        compareAtPrice: true,
+        images: true,
+        discountLabel: true,
+        categories: { select: { name: true, slug: true } },
+        reviews: { select: { rating: true } }
+      },
+      orderBy: {
+        orderItems: {
+          _count: 'desc'
+        }
+      },
+      take: 40
+    }),
+  ['page-hot-products'],
+  { tags: ['products'], revalidate: 86400 }
+);
 
 export default async function HotProductsPage() {
   const t = await getTranslations('HotProducts');
-
-  const products = await prisma.product.findMany({
-    where: { isDeleted: false },
-    select: {
-      id: true,
-      title: true,
-      slug: true,
-      price: true,
-      compareAtPrice: true,
-      images: true,
-      discountLabel: true,
-      categories: { select: { name: true, slug: true } },
-      reviews: { select: { rating: true } }
-    },
-    orderBy: {
-      orderItems: {
-        _count: 'desc'
-      }
-    },
-    take: 40
-  });
+  const products = await getCachedHotProducts();
 
   return (
     <div className="bg-gray-50 min-h-screen py-8 font-sans">

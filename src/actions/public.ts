@@ -14,7 +14,7 @@ export const getBestDeals = unstable_cache(
     });
   },
   ['public-best-deals'],
-  { tags: ['products'], revalidate: 3600 }
+  { tags: ['products'], revalidate: 86400 }
 );
 
 export const getBestSellers = unstable_cache(
@@ -27,7 +27,7 @@ export const getBestSellers = unstable_cache(
     });
   },
   ['public-best-sellers'],
-  { tags: ['products'], revalidate: 3600 }
+  { tags: ['products'], revalidate: 86400 }
 );
 
 export const getFilteredProducts = async (filterType: string, categoryId?: string, limit: number = 8, productIds?: string[]) => {
@@ -64,7 +64,7 @@ export const getFilteredProducts = async (filterType: string, categoryId?: strin
       });
     },
     ['filtered-products', filterType, categoryId || 'all', limit.toString(), (productIds || []).join(',')],
-    { tags: ['products'], revalidate: 3600 }
+    { tags: ['products'], revalidate: 86400 }
   )();
 };
 

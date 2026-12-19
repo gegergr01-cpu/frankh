@@ -1,6 +1,29 @@
 import { NextResponse } from 'next/server';
+import { unstable_cache } from 'next/cache';
 import prisma from '@/lib/prisma';
 import { getCachedSettings } from '@/lib/cache';
+
+export const revalidate = 86400;
+
+const getCachedRssArticles = unstable_cache(
+  async () =>
+    prisma.article.findMany({
+      where: { isPublished: true },
+      select: {
+        title: true,
+        slug: true,
+        content: true,
+        excerpt: true,
+        image: true,
+        authorName: true,
+        createdAt: true,
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 20,
+    }),
+  ['public-rss-articles'],
+  { tags: ['articles'], revalidate: 86400 }
+);
 
 export async function GET() {
   const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://mystore.com';
@@ -10,11 +33,7 @@ export async function GET() {
   const rssBeforeContent = settingsMap.RSS_BEFORE_CONTENT || '';
   const rssAfterContent = settingsMap.RSS_AFTER_CONTENT || 'Der Artikel {post_link} erschien zuerst auf {blog_link}.';
 
-  const articles = await prisma.article.findMany({
-    where: { isPublished: true },
-    orderBy: { createdAt: 'desc' },
-    take: 20
-  });
+  const articles = await getCachedRssArticles();
 
   const generateRssContent = (article: any) => {
     let content = article.content || article.excerpt || '';
@@ -76,7 +95,7 @@ export async function GET() {
   return new NextResponse(feed, {
     headers: {
       'Content-Type': 'application/xml; charset=utf-8',
-      'Cache-Control': 's-maxage=3600, stale-while-revalidate',
+      'Cache-Control': 's-maxage=86400, stale-while-revalidate=86400',
     },
   });
 }

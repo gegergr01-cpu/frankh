@@ -12,7 +12,7 @@ const getCachedPublishedPageBySlug = (slug: string) =>
       return page;
     },
     ['cms-page-by-slug', slug.toLowerCase()],
-    { tags: ['pages', `page-${slug.toLowerCase()}`], revalidate: 3600 }
+    { tags: ['pages', `page-${slug.toLowerCase()}`], revalidate: 86400 }
   )();
 
 export async function getPages() {

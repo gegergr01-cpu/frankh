@@ -4,7 +4,7 @@ import { SITE_URL } from '@/lib/site';
 import { getCategoryByPathSegments, getCategoryCanonicalPath } from '@/lib/categories';
 import { Metadata } from 'next';
 
-export const revalidate = 300;
+export const revalidate = 86400;
 
 export async function generateMetadata({
   params,

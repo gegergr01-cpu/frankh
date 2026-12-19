@@ -1,49 +1,46 @@
 import Link from 'next/link';
 import prisma from '@/lib/prisma';
+import { unstable_cache } from 'next/cache';
 import BlogSidebar from '@/components/blog/BlogSidebar';
 import { getRecentComments } from '@/actions/blog';
+import { getCachedArticles, ARTICLE_CARD_SELECT } from '@/lib/cache';
 import { getTranslations, getLocale } from 'next-intl/server';
 import Image from "next/image";
 
-export const revalidate = 3600;
+export const revalidate = 86400;
 
 export default async function BlogIndexPage({
   searchParams,
 }: {
-  searchParams: { q?: string }
+  searchParams: Promise<{ q?: string }>;
 }) {
-  const query = searchParams.q || '';
+  const resolved = await searchParams;
+  const query = (resolved?.q || '').trim().slice(0, 100);
   const t = await getTranslations('Blog');
   const locale = await getLocale();
 
-  const articles = await prisma.article.findMany({
-    where: {
-      isPublished: true,
-      ...(query ? { title: { contains: query, mode: 'insensitive' } } : {})
-    },
-    select: {
-      id: true,
-      title: true,
-      slug: true,
-      image: true,
-      excerpt: true,
-      category: true,
-      createdAt: true,
-      authorName: true,
-      _count: { select: { comments: { where: { isApproved: true } } } }
-    },
-    orderBy: { createdAt: 'desc' },
-    take: 30
-  });
+  const [articles, allRecent, recentComments] = await Promise.all([
+    query
+      ? unstable_cache(
+          async () =>
+            prisma.article.findMany({
+              where: {
+                isPublished: true,
+                title: { contains: query, mode: 'insensitive' },
+              },
+              select: ARTICLE_CARD_SELECT,
+              orderBy: { createdAt: 'desc' },
+              take: 30,
+            }),
+          ['blog-search-list', query.toLowerCase()],
+          { tags: ['articles'], revalidate: 3600 }
+        )()
+      : getCachedArticles(30),
+    getCachedArticles(5),
+    getRecentComments(5),
+  ]);
 
-  const recentArticles = await prisma.article.findMany({
-    where: { isPublished: true },
-    orderBy: { createdAt: 'desc' },
-    take: 5,
-    select: { id: true, title: true, slug: true }
-  });
-
-  const recentComments = await getRecentComments(5);
+  const recentArticles = allRecent.map((a) => ({ id: a.id, title: a.title, slug: a.slug }));
 
   return (
     <div className="bg-gray-50 min-h-screen py-12">

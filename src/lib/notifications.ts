@@ -37,8 +37,6 @@ export async function createNotification({
 
   if (isAdmin) {
     revalidatePath('/admin');
-  } else {
-    revalidatePath('/');
   }
 
   return notification;

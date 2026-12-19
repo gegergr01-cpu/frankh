@@ -27,7 +27,7 @@ const getCachedLatestBlogsFeed = (displayMode: string, manualIds: string) =>
       });
     },
     ['home-latest-blogs', displayMode, manualIds],
-    { tags: ['articles'], revalidate: 3600 }
+    { tags: ['articles'], revalidate: 86400 }
   )();
 
 export default async function LatestBlogs({ config }: { config?: any }) {

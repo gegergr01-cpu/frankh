@@ -41,7 +41,17 @@ export default function ChatWidget({ enabled, storeName, storeIcon }: ChatWidget
   useEffect(() => {
     if (!enabled) return;
 
-    let id = localStorage.getItem('chat_guest_id');
+    const savedName = localStorage.getItem('chat_guest_name');
+    const savedEmail = localStorage.getItem('chat_guest_email');
+    const existingId = localStorage.getItem('chat_guest_id');
+
+    // Only hydrate or touch the DB if the visitor actually registered for chat.
+    // Never generate chat_guest_id for passive storefront visitors (prevents NotificationBell from polling DB).
+    if (!savedName || !savedEmail) {
+      return;
+    }
+
+    let id = existingId;
     if (!id) {
       id = generateId();
       localStorage.setItem('chat_guest_id', id);
@@ -52,52 +62,48 @@ export default function ChatWidget({ enabled, storeName, storeIcon }: ChatWidget
       setGuestId(id);
     }
 
-    const savedName = localStorage.getItem('chat_guest_name');
-    const savedEmail = localStorage.getItem('chat_guest_email');
-
-    if (savedName && savedEmail) {
-      setHasRegistered(true);
-      setGuestName(savedName);
-      setGuestEmail(savedEmail);
-    }
+    setHasRegistered(true);
+    setGuestName(savedName);
+    setGuestEmail(savedEmail);
 
     const initChat = async () => {
       try {
-        const session = await getOrCreateSession(id as string, savedName || undefined, savedEmail || undefined);
+        const session = await getOrCreateSession(id as string, savedName, savedEmail);
         setSessionId(session.id);
         const msgs = await getSessionMessages(session.id, id as string);
         setMessages(msgs);
       } catch (err) {
         console.error("Failed to init chat session:", err);
-        // If it fails (e.g., db schema mismatch), reset so they aren't stuck in an invisible broken state
         setSessionId(null);
       }
     };
 
-    if (savedName && savedEmail) {
-      initChat();
-    }
+    initChat();
   }, [enabled, guestId]);
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!guestName.trim() || !guestEmail.trim()) return;
 
+    let id = guestId || localStorage.getItem('chat_guest_id') || '';
+    if (!id) {
+      id = generateId();
+    }
+    localStorage.setItem('chat_guest_id', id);
     localStorage.setItem('chat_guest_name', guestName);
     localStorage.setItem('chat_guest_email', guestEmail);
+    setGuestId(id);
     setHasRegistered(true);
 
-    if (guestId) {
-      try {
-        const session = await getOrCreateSession(guestId, guestName, guestEmail);
-        setSessionId(session.id);
-        const msgs = await getSessionMessages(session.id, guestId);
-        setMessages(msgs);
-      } catch (err) {
-        console.error("Failed to create session on register:", err);
-        setSessionId(null);
-        alert(t('connection_error'));
-      }
+    try {
+      const session = await getOrCreateSession(id, guestName, guestEmail);
+      setSessionId(session.id);
+      const msgs = await getSessionMessages(session.id, id);
+      setMessages(msgs);
+    } catch (err) {
+      console.error("Failed to create session on register:", err);
+      setSessionId(null);
+      alert(t('connection_error'));
     }
   };
 

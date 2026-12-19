@@ -1,9 +1,21 @@
 import { getRequestConfig } from 'next-intl/server';
-import { headers } from 'next/headers';
 import { getCachedSettings } from '@/lib/cache';
 
+export async function loadMessagesForLocale(locale: string) {
+  if (locale === 'pt') {
+    return (await import('../../messages/pt.json')).default;
+  } else if (locale === 'fr') {
+    return (await import('../../messages/fr.json')).default;
+  } else if (locale === 'es') {
+    return (await import('../../messages/es.json')).default;
+  } else if (locale === 'en') {
+    return (await import('../../messages/en.json')).default;
+  }
+  return (await import('../../messages/de.json')).default;
+}
+
 export default getRequestConfig(async () => {
-  // Fetch language settings from 1-hour cached settings (avoids 2 uncached DB queries on every single page!)
+  // Fetch language settings from 24-hour cached settings (avoids uncached DB queries on every page)
   let activeLanguage = 'de';
   let translationScope = 'all'; // 'frontend_only', 'admin_only', 'all'
 
@@ -15,39 +27,12 @@ export default getRequestConfig(async () => {
     console.error('Failed to fetch cached i18n settings', error);
   }
 
-  // Only inspect request headers when scope actually differs between admin and storefront.
-  // Calling headers() unconditionally forces EVERY page in Next.js to opt out of ISR / edge caching!
-  let locale = activeLanguage || 'de';
-  if (translationScope !== 'all') {
-    let pathname = '/';
-    try {
-      const headersList = await headers();
-      pathname = headersList.get('x-pathname') || '/';
-    } catch {
-      pathname = '/';
-    }
-    const isAdminRoute = pathname.startsWith('/admin');
-    if (translationScope === 'frontend_only') {
-      locale = isAdminRoute ? 'de' : activeLanguage;
-    } else if (translationScope === 'admin_only') {
-      locale = isAdminRoute ? activeLanguage : 'de';
-    }
-  }
-
-  let messages;
-  if (locale === 'pt') {
-    messages = (await import('../../messages/pt.json')).default;
-  } else if (locale === 'fr') {
-    messages = (await import('../../messages/fr.json')).default;
-  } else if (locale === 'es') {
-    messages = (await import('../../messages/es.json')).default;
-  } else if (locale === 'de') {
-    messages = (await import('../../messages/de.json')).default;
-  } else if (locale === 'en') {
-    messages = (await import('../../messages/en.json')).default;
-  } else {
-    messages = (await import('../../messages/de.json')).default;
-  }
+  // IMPORTANT: Never call headers() or cookies() here!
+  // Reading request headers inside RootLayout's i18n config forces EVERY public page
+  // (homepage, 1,600+ product pages, CMS pages, blog) out of Vercel ISR / Edge Cache.
+  // Admin-specific locale overrides (when translation_scope !== 'all') are handled in src/app/admin/layout.tsx.
+  const locale = translationScope === 'admin_only' ? 'de' : (activeLanguage || 'de');
+  const messages = await loadMessagesForLocale(locale);
 
   return {
     locale,

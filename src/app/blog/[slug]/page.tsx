@@ -4,7 +4,7 @@ import prisma from '@/lib/prisma';
 import BlogSidebar from '@/components/blog/BlogSidebar';
 import CommentForm from '@/components/blog/CommentForm';
 import { getRecentComments } from '@/actions/blog';
-import { ARTICLE_CARD_SELECT } from '@/lib/cache';
+import { getCachedArticles } from '@/lib/cache';
 import SafeHTML from '@/components/SafeHTML';
 import Link from 'next/link';
 import { getTranslations, getLocale } from 'next-intl/server';
@@ -14,7 +14,7 @@ import { safeJsonLd } from '@/lib/security';
 import { SITE_URL } from '@/lib/site';
 import Image from "next/image";
 
-export const revalidate = 3600;
+export const revalidate = 86400;
 
 const getCachedPublishedArticle = (slug: string) =>
   unstable_cache(
@@ -32,7 +32,7 @@ const getCachedPublishedArticle = (slug: string) =>
       return article;
     },
     ['public-blog-article', slug.toLowerCase()],
-    { tags: ['articles'], revalidate: 3600 }
+    { tags: ['articles'], revalidate: 86400 }
   )();
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
@@ -78,26 +78,21 @@ export default async function BlogDetailPage({ params }: { params: Promise<{ slu
     notFound();
   }
 
-  const [recentArticles, recentComments, relatedPosts, nextPost] = await Promise.all([
-    prisma.article.findMany({
-      where: { isPublished: true, id: { not: article.id } },
-      orderBy: { createdAt: 'desc' },
-      take: 5,
-      select: { id: true, title: true, slug: true }
-    }),
+  const [cachedArticles, recentComments] = await Promise.all([
+    getCachedArticles(20),
     getRecentComments(5),
-    prisma.article.findMany({
-      where: { isPublished: true, id: { not: article.id } },
-      orderBy: { createdAt: 'desc' },
-      take: 2,
-      select: ARTICLE_CARD_SELECT,
-    }),
-    prisma.article.findFirst({
-      where: { isPublished: true, createdAt: { gt: new Date(article.createdAt) } },
-      orderBy: { createdAt: 'asc' },
-      select: { id: true, title: true, slug: true },
-    }),
   ]);
+
+  const otherArticles = cachedArticles.filter((a) => a.id !== article.id);
+  const recentArticles = otherArticles.slice(0, 5).map((a) => ({ id: a.id, title: a.title, slug: a.slug }));
+  const relatedPosts = otherArticles.slice(0, 2);
+  const articleCreatedMs = new Date(article.createdAt).getTime();
+  const newerArticles = otherArticles
+    .filter((a) => new Date(a.createdAt).getTime() > articleCreatedMs)
+    .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+  const nextPost = newerArticles[0]
+    ? { id: newerArticles[0].id, title: newerArticles[0].title, slug: newerArticles[0].slug }
+    : null;
 
   const baseUrl = SITE_URL;
   const storeName = process.env.NEXT_PUBLIC_STORE_NAME || 'FRANK HAUSGERÄTE';

@@ -34,8 +34,11 @@ export default function NotificationBell({ isAdmin = false, userId }: Notificati
 
   useEffect(() => {
     if (!isAdmin && !userId) {
+      // Only poll guest notifications if the visitor actually registered a chat session
+      // (ignores legacy auto-generated chat_guest_id values left on anonymous browsers)
       const gId = localStorage.getItem('chat_guest_id');
-      if (gId) setGuestId(gId);
+      const gEmail = localStorage.getItem('chat_guest_email');
+      if (gId && gEmail) setGuestId(gId);
     }
   }, [isAdmin, userId]);
 
@@ -74,7 +77,7 @@ export default function NotificationBell({ isAdmin = false, userId }: Notificati
     if (!isAdmin && !userId && !guestId) return;
 
     fetchNotifications();
-    const pollMs = isAdmin ? 45000 : 60000;
+    const pollMs = isAdmin ? 60000 : 120000;
     const interval = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
       fetchNotifications();

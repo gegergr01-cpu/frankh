@@ -17,7 +17,7 @@ import prisma from '@/lib/prisma';
 import { SectionConfig } from '@/app/admin/(dashboard)/landing/LandingForm';
 import { getCachedSettings, getCachedHomepageProducts } from '@/lib/cache';
 
-export const revalidate = 1800;
+export const revalidate = 86400;
 
 export default async function Home() {
   const [settings, { formattedProducts, promoProducts, grossProducts, kleinProducts, gamingProducts }] = await Promise.all([

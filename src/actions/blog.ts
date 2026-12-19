@@ -1,7 +1,7 @@
 'use server';
 
 import prisma from '@/lib/prisma';
-import { revalidatePath } from 'next/cache';
+import { revalidatePath, unstable_cache, updateTag } from 'next/cache';
 import { requireAdmin } from '@/lib/auth';
 import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
 
@@ -100,6 +100,7 @@ export async function createArticle(data: any) {
         metaKeywords: data.metaKeywords || null
       }
     });
+    updateTag('articles');
     revalidatePath('/admin/blogs');
     revalidatePath('/blog');
     return { success: true, article };
@@ -129,6 +130,7 @@ export async function updateArticle(id: string, data: any) {
         metaKeywords: data.metaKeywords || null
       }
     });
+    updateTag('articles');
     revalidatePath('/admin/blogs');
     revalidatePath('/blog');
     revalidatePath(`/blog/${article.slug}`);
@@ -144,6 +146,7 @@ export async function deleteArticle(id: string) {
     await prisma.article.delete({
       where: { id }
     });
+    updateTag('articles');
     revalidatePath('/admin/blogs');
     revalidatePath('/blog');
     return { success: true };
@@ -165,6 +168,7 @@ export async function quickEditArticle(id: string, data: { title: string, slug: 
         createdAt: new Date(data.createdAt),
       }
     });
+    updateTag('articles');
     revalidatePath('/admin/blogs');
     revalidatePath('/blog');
     revalidatePath(`/blog/${article.slug}`);
@@ -234,17 +238,22 @@ export async function addComment(articleId: string, data: any) {
 
 export async function getRecentComments(take = 5) {
   const safeTake = Math.min(Math.max(1, Number(take) || 5), 20);
-  return await prisma.articleComment.findMany({
-    where: { isApproved: true },
-    take: safeTake,
-    orderBy: { createdAt: 'desc' },
-    select: {
-      id: true,
-      author: true,
-      createdAt: true,
-      article: {
-        select: { slug: true, title: true }
-      }
-    }
-  });
+  return unstable_cache(
+    async () =>
+      prisma.articleComment.findMany({
+        where: { isApproved: true },
+        take: safeTake,
+        orderBy: { createdAt: 'desc' },
+        select: {
+          id: true,
+          author: true,
+          createdAt: true,
+          article: {
+            select: { slug: true, title: true }
+          }
+        }
+      }),
+    ['blog-recent-comments', String(safeTake)],
+    { tags: ['articles'], revalidate: 86400 }
+  )();
 }

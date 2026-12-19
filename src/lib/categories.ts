@@ -26,7 +26,7 @@ export const getCachedAllCategories = unstable_cache(
     });
   },
   ['all-categories-hierarchy'],
-  { tags: ['categories'], revalidate: 3600 }
+  { tags: ['categories'], revalidate: 86400 }
 );
 
 /**

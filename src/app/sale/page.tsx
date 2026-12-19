@@ -1,32 +1,39 @@
 import prisma from '@/lib/prisma';
+import { unstable_cache } from 'next/cache';
 import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
 import ProductCard from '@/components/shop/ProductCard';
 
-export const revalidate = 3600;
+export const revalidate = 86400;
+
+const getCachedSaleProducts = unstable_cache(
+  async () =>
+    prisma.product.findMany({
+      where: {
+        compareAtPrice: { not: null },
+        isDeleted: false
+      },
+      select: {
+        id: true,
+        title: true,
+        slug: true,
+        price: true,
+        compareAtPrice: true,
+        images: true,
+        discountLabel: true,
+        categories: { select: { name: true, slug: true } },
+        reviews: { select: { rating: true } }
+      },
+      orderBy: { updatedAt: 'desc' },
+      take: 48
+    }),
+  ['page-sale-products'],
+  { tags: ['products'], revalidate: 86400 }
+);
 
 export default async function SaleProductsPage() {
   const t = await getTranslations('SaleProducts');
-
-  const products = await prisma.product.findMany({
-    where: {
-      compareAtPrice: { not: null },
-      isDeleted: false
-    },
-    select: {
-      id: true,
-      title: true,
-      slug: true,
-      price: true,
-      compareAtPrice: true,
-      images: true,
-      discountLabel: true,
-      categories: { select: { name: true, slug: true } },
-      reviews: { select: { rating: true } }
-    },
-    orderBy: { updatedAt: 'desc' },
-    take: 48
-  });
+  const products = await getCachedSaleProducts();
 
   return (
     <div className="bg-gray-50 min-h-screen py-8 font-sans">

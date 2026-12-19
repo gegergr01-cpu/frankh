@@ -34,19 +34,23 @@ function isSensitiveKey(key: string): boolean {
   return upper.includes('SECRET') || upper.includes('PASSWORD') || upper.endsWith('_PASS');
 }
 
-// Helper to get raw settings (excluding sensitive payment and service credentials)
+// Helper to get raw settings (excluding sensitive payment/service credentials and heavy admin-only drafts)
 async function fetchSettings() {
-  const settingsDb = await prisma.setting.findMany();
+  const settingsDb = await prisma.setting.findMany({
+    where: {
+      key: { notIn: ['PREVIEW_LAYOUT_DRAFT', 'PREVIEW_FONT_DRAFT'] },
+    },
+  });
   return settingsDb
     .filter(s => !isSensitiveKey(s.key))
     .reduce((acc, s) => ({ ...acc, [s.key]: s.value }), {} as Record<string, string>);
 }
 
-// Cached version of settings
+// Cached version of settings (24h TTL — invalidated immediately on admin save via updateTag('settings'))
 export const getCachedSettings = unstable_cache(
   async () => fetchSettings(),
   ['global-settings'],
-  { tags: ['settings'], revalidate: 3600 }
+  { tags: ['settings'], revalidate: 86400 }
 );
 
 // We need a helper for dynamic tags per slug since unstable_cache tags must be statically defined in the wrapper
@@ -187,7 +191,7 @@ export const getCachedProductBySlug = async (slug: string) => {
       };
     },
     ['product-details', decodedSlug.toLowerCase()],
-    { tags: ['products', `product-${decodedSlug.toLowerCase()}`], revalidate: 3600 }
+    { tags: ['products', `product-${decodedSlug.toLowerCase()}`], revalidate: 86400 }
   )();
 };
 
@@ -208,7 +212,7 @@ export const getCachedRelatedProducts = async (categoryIds: string[], excludePro
         take: 6,
       }),
     ['related-products-by-cat', sortedIds.join(',')],
-    { tags: ['products'], revalidate: 3600 }
+    { tags: ['products'], revalidate: 86400 }
   )();
 
   return pool.filter((p) => p.id !== excludeProductId).slice(0, 4);
@@ -252,7 +256,7 @@ export const getCachedBestSellers = unstable_cache(
     select: PRODUCT_CARD_SELECT
   }),
   ['home-best-sellers'],
-  { tags: ['products'], revalidate: 3600 }
+  { tags: ['products'], revalidate: 86400 }
 );
 
 // Caching for Homepage latest products
@@ -264,7 +268,7 @@ export const getCachedLatestProducts = unstable_cache(
     select: PRODUCT_CARD_SELECT
   }),
   ['home-latest-products'],
-  { tags: ['products'], revalidate: 3600 }
+  { tags: ['products'], revalidate: 86400 }
 );
 
 // Caching categories tree (only categories with >0 products, structured hierarchically)
@@ -340,7 +344,7 @@ export const getCachedCategoriesTree = unstable_cache(
     return result;
   },
   ['header-categories-with-products'],
-  { tags: ['categories', 'products'], revalidate: 3600 }
+  { tags: ['categories', 'products'], revalidate: 86400 }
 );
 
 export const getCachedProductCounts = unstable_cache(
@@ -353,7 +357,7 @@ export const getCachedProductCounts = unstable_cache(
     return { newCount, hotCount, saleCount };
   },
   ['layout-product-counts'],
-  { tags: ['products'], revalidate: 3600 }
+  { tags: ['products'], revalidate: 86400 }
 );
 
 // Slugs for homepage section feeds
@@ -407,7 +411,7 @@ function formatCardProduct(p: any) {
     slug: p.slug,
     price: p.price,
     compareAtPrice: p.compareAtPrice,
-    images: p.images || [],
+    images: Array.isArray(p.images) ? p.images.slice(0, 2) : [],
     discountLabel: p.discountLabel || (p.compareAtPrice && p.compareAtPrice > p.price ? `-${Math.round(((p.compareAtPrice - p.price) / p.compareAtPrice) * 100)}%` : null),
     categorySlug: p.categories[0]?.slug || '',
     categoryName: p.categories[0]?.name || '',
@@ -511,7 +515,7 @@ export const getCachedHomepageProducts = unstable_cache(
     return { formattedProducts, promoProducts, grossProducts, kleinProducts, gamingProducts };
   },
   ['homepage-products-feed'],
-  { tags: ['products'], revalidate: 3600 }
+  { tags: ['products'], revalidate: 86400 }
 );
 
 // High-performance cached shop filter metadata (categories count, price range, brands count, card style)
@@ -568,7 +572,7 @@ export const getCachedShopFilterMetadata = unstable_cache(
     };
   },
   ['shop-filter-metadata'],
-  { tags: ['products', 'categories', 'brands', 'settings'], revalidate: 3600 }
+  { tags: ['products', 'categories', 'brands', 'settings'], revalidate: 86400 }
 );
 
 // Caching for public blog article previews (excludes heavy content field)
@@ -582,7 +586,7 @@ export const getCachedArticles = unstable_cache(
     });
   },
   ['public-articles-list'],
-  { tags: ['articles'], revalidate: 3600 }
+  { tags: ['articles'], revalidate: 86400 }
 );
 
 // Caching for active shipping zones & methods (used on /checkout and /cart)
@@ -616,7 +620,7 @@ export const getCachedShippingZones = unstable_cache(
     });
   },
   ['active-shipping-zones'],
-  { tags: ['shipping'], revalidate: 3600 }
+  { tags: ['shipping'], revalidate: 86400 }
 );
 
 // Caching for optional appliance service products (installation + old appliance pickup)
@@ -658,5 +662,5 @@ export const getCachedServiceProducts = unstable_cache(
       });
   },
   ['appliance-service-addons'],
-  { tags: ['products'], revalidate: 3600 }
+  { tags: ['products'], revalidate: 86400 }
 );

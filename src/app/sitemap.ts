@@ -7,7 +7,7 @@ import { getContactSettings } from '@/actions/contactSettings';
 import { SITE_URL } from '@/lib/site';
 import { getCategoryCanonicalPath } from '@/lib/categories';
 
-export const revalidate = 3600;
+export const revalidate = 86400;
 
 const getCachedSitemapEntries = unstable_cache(
   async (): Promise<MetadataRoute.Sitemap> => {
@@ -112,7 +112,7 @@ const getCachedSitemapEntries = unstable_cache(
     return [...staticPages, ...productPages, ...articlePages, ...categoryPages, ...cmsPages];
   },
   ['public-sitemap-xml'],
-  { tags: ['products', 'categories', 'articles', 'settings'], revalidate: 3600 }
+  { tags: ['products', 'categories', 'articles', 'settings'], revalidate: 86400 }
 );
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
